@@ -14,7 +14,7 @@ A small job runner in C for Ubuntu. A **client** submits a shell command, the **
 | Scheduler and policy | Muxiddinov Shohjahon (U2410151) | `src/server.c`: `policy_next`, `dispatch`; `tests/policy_trace.sh` |
 | Worker and limits | Odilov Avazbek (U2410175) | `src/worker.c` |
 | Durability and recovery | Musakulov Temur (U2410147) | `src/server.c`: `apply`, `record`, `set_state`, `recover`, `save_output`, `serve_worker`; `src/journal.h` (given) |
-| Operations and report (and testing and load) | Musakulov Temur (U2410147) | `Makefile`, `tests/rows.sh`, `report.pdf`, this README |
+| Operations and report (and testing and load) | Odilov Avazbek (U2410175) | `Makefile`, `tests/rows.sh`, `report.pdf`, this README |
 
 ## Build
 
