@@ -1,0 +1,13 @@
+name: rows 1-13
+
+on: [push, pull_request]
+
+jobs:
+  rows:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build with make only
+        run: make
+      - name: Rows 1 to 13
+        run: bash tests/rows.sh

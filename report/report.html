@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Term project report — Team 8</title>
+<style>
+@page { size: A4; margin: 16mm 15mm; }
+body { font-family: "DejaVu Sans", Arial, sans-serif; font-size: 9.6pt; line-height: 1.38; color: #111; }
+h1 { font-size: 15pt; margin: 0 0 2px; }
+.sub { color: #444; margin-bottom: 10px; }
+h2 { font-size: 11.5pt; margin: 14px 0 5px; border-bottom: 1.5px solid #1b365d; padding-bottom: 2px; color: #1b365d; }
+table { border-collapse: collapse; width: 100%; margin: 5px 0; font-size: 8.8pt; }
+th { background: #1b365d; color: #fff; text-align: left; padding: 3px 5px; }
+td { border: 1px solid #bbb; padding: 3px 5px; vertical-align: top; }
+code, pre { font-family: "DejaVu Sans Mono", monospace; font-size: 8.2pt; }
+pre { background: #f4f6f9; border: 1px solid #d6dbe3; padding: 5px 7px; margin: 5px 0; white-space: pre-wrap; }
+p { margin: 4px 0; }
+.fill { background: #fff3b0; }
+svg text { font-family: "DejaVu Sans", Arial, sans-serif; }
+</style></head><body>
+
+<h1>Job runner — term project report</h1>
+<div class="sub">SOC 3010 Operating Systems · Team 8 · Leader: Musakulov Temur (U2410147) · Members: Musakulov Temur (U2410147), Boboyorv Islomjon (U2410055), Muxiddinov Shohjahon (U2410151), Odilov Avazbek (U2410175)</div>
+
+<h2>1. Design in one diagram</h2>
+<svg width="680" height="215" viewBox="0 0 680 215" xmlns="http://www.w3.org/2000/svg">
+  <defs><marker id="a" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#1b365d"/></marker></defs>
+  <rect x="5" y="20" width="200" height="175" rx="6" fill="#f4f6f9" stroke="#999" stroke-dasharray="4 3"/>
+  <text x="15" y="38" font-size="11" fill="#555">Machine 1 (laptop or VM 1)</text>
+  <rect x="20" y="50" width="170" height="40" rx="5" fill="#fff" stroke="#1b365d"/>
+  <text x="105" y="68" font-size="11" text-anchor="middle" font-weight="bold">./client</text>
+  <text x="105" y="83" font-size="9" text-anchor="middle">one request, one answer</text>
+  <rect x="20" y="110" width="170" height="75" rx="5" fill="#fff" stroke="#1b365d" stroke-width="2"/>
+  <text x="105" y="127" font-size="11" text-anchor="middle" font-weight="bold">./server 5000</text>
+  <text x="105" y="142" font-size="9" text-anchor="middle">job table (one mutex), policy</text>
+  <text x="105" y="155" font-size="9" text-anchor="middle">thread per connection</text>
+  <text x="105" y="170" font-size="9" text-anchor="middle">jobs.log + out/&lt;id&gt; on its disk</text>
+  <line x1="105" y1="90" x2="105" y2="108" stroke="#1b365d" stroke-width="1.5" marker-end="url(#a)"/>
+  <text x="112" y="103" font-size="8.5">TCP</text>
+  <rect x="300" y="20" width="370" height="175" rx="6" fill="#f4f6f9" stroke="#999" stroke-dasharray="4 3"/>
+  <text x="310" y="38" font-size="11" fill="#555">Machine 2 (laptop or VM 2)</text>
+  <rect x="320" y="95" width="150" height="60" rx="5" fill="#fff" stroke="#1b365d" stroke-width="2"/>
+  <text x="395" y="115" font-size="11" text-anchor="middle" font-weight="bold">./worker S 5000 K</text>
+  <text x="395" y="130" font-size="9" text-anchor="middle">poll loop, ≤ K jobs</text>
+  <text x="395" y="143" font-size="9" text-anchor="middle">timer per job, reaper</text>
+  <line x1="318" y1="125" x2="192" y2="148" stroke="#1b365d" stroke-width="1.5" marker-end="url(#a)"/>
+  <text x="320" y="172" font-size="8.5">TCP, the worker connects:</text>
+  <text x="320" y="184" font-size="8.5">HELLO K · RUN · CANCEL · REPORT</text>
+  <rect x="510" y="60" width="145" height="120" rx="5" fill="#fff" stroke="#888"/>
+  <text x="582" y="78" font-size="10" text-anchor="middle" font-weight="bold">one job = one group</text>
+  <text x="582" y="95" font-size="9" text-anchor="middle">fork → setpgid(0,0)</text>
+  <text x="582" y="109" font-size="9" text-anchor="middle">exec /bin/sh -c cmd</text>
+  <text x="582" y="123" font-size="9" text-anchor="middle">stdout+stderr → pipe</text>
+  <text x="582" y="137" font-size="9" text-anchor="middle">kill(-pgid, SIGKILL)</text>
+  <text x="582" y="151" font-size="9" text-anchor="middle">on timeout/cancel/TERM</text>
+  <line x1="470" y1="125" x2="508" y2="125" stroke="#1b365d" stroke-width="1.5" marker-end="url(#a)"/>
+</svg>
+<p>Three C programs. The client can run on either machine. The server and the job table live on machine 1; the journal <code>jobs.log</code> and the output files <code>out/&lt;id&gt;</code> are on the server's disk, in its working directory. Workers run on another machine and connect to the server (the server keeps no list of workers). A worker announces K and the server keeps a free-slot count per worker.</p>
+
+<h2>2. The protocol</h2>
+<p>TCP, one message per line ending in <code>\n</code>, read in a loop with a buffered reader (one <code>write</code> is not one <code>read</code>).</p>
+<table>
+<tr><th>Message and fields</th><th>Sender</th><th>Answer</th></tr>
+<tr><td><code>SUBMIT &lt;timeout&gt; &lt;priority&gt; &lt;command&gt;</code></td><td>client</td><td><code>OK T8-7</code> or <code>ERR &lt;reason&gt;</code></td></tr>
+<tr><td><code>STATUS &lt;id&gt;</code></td><td>client</td><td><code>T8-7 QUEUED | RUNNING | DONE n | KILLED TIMEOUT | KILLED SIGNAL n | CANCELLED</code></td></tr>
+<tr><td><code>CANCEL &lt;id&gt;</code></td><td>client</td><td><code>T8-7 CANCELLED</code> or <code>T8-7 ALREADY FINISHED</code></td></tr>
+<tr><td><code>FETCH &lt;id&gt;</code></td><td>client</td><td><code>OUTPUT n</code> then exactly n bytes, or <code>T8-7 NOT FINISHED</code></td></tr>
+<tr><td>any of the above with an id never issued</td><td>client</td><td><code>T8-99 UNKNOWN</code></td></tr>
+<tr><td><code>HELLO &lt;K&gt;</code> (first line of a worker)</td><td>worker</td><td>none; the server starts sending jobs</td></tr>
+<tr><td><code>RUN &lt;id&gt; &lt;timeout&gt; &lt;command&gt;</code></td><td>server</td><td>a later <code>REPORT</code></td></tr>
+<tr><td><code>CANCEL &lt;id&gt;</code></td><td>server</td><td>a later <code>REPORT … CANCELLED</code></td></tr>
+<tr><td><code>REPORT &lt;id&gt; &lt;n&gt; &lt;final state&gt;</code> then n bytes of output</td><td>worker</td><td>none; the server saves the output, journals the state, frees the slot</td></tr>
+</table>
+<p><b>How the answer to fetch ends:</b> by its length. The header line <code>OUTPUT n</code> gives the byte count and the client reads exactly n bytes, so output with many lines or without a final newline arrives byte for byte. Output is kept up to the first 64 KiB per job.</p>
+
+<h2>3. The policy and a trace that proves it</h2>
+<p><b>Priority with aging.</b> When a worker has a free slot, the server sends the QUEUED job with the highest effective priority, where effective priority = the job's priority (0–9, default 0) + one level for every 5 s it has waited, capped at 9; ties go to the oldest job, so with equal priorities it is FIFO. Aging means a priority 0 job that waits long enough overtakes newer high-priority jobs, so nobody waits forever.</p>
+<p>Trace from a real run (<code>bash tests/policy_trace.sh</code>, one worker with K = 1). Part 1: T8-4 (priority 9) arrives last but runs before T8-2 and T8-3 (priority 0). Part 2: T8-6 (priority 0) waited 11 s (effective 0 + 2 = 2) when T8-7 (priority 1) arrived, so T8-6 ran first.</p>
+<pre>server: job T8-1 accepted (timeout 10, priority 0): sleep 2
+server: job T8-1 sent to worker 1 (127.0.0.1)
+server: job T8-2 accepted (timeout 10, priority 0): echo p0-first
+server: job T8-3 accepted (timeout 10, priority 0): echo p0-second
+server: job T8-4 accepted (timeout 10, priority 9): echo p9
+server: job T8-1 finished: DONE 0
+server: job T8-4 sent to worker 1 (127.0.0.1)          &lt;- priority 9 first
+server: job T8-2 sent to worker 1 (127.0.0.1)
+server: job T8-3 sent to worker 1 (127.0.0.1)
+server: job T8-5 accepted (timeout 20, priority 0): sleep 12
+server: job T8-5 sent to worker 1 (127.0.0.1)
+server: job T8-6 accepted (timeout 10, priority 0): echo old-p0
+server: job T8-7 accepted (timeout 10, priority 1): echo new-p1     (11 s later)
+server: job T8-5 finished: DONE 0
+server: job T8-6 sent to worker 1 (127.0.0.1)          &lt;- aged: 0 + 11/5 = 2 &gt; 1
+server: job T8-7 sent to worker 1 (127.0.0.1)</pre>
+
+<h2>4. Part 2: the journal</h2>
+<p><b>Line format</b> (<code>jobs.log</code>, written only with <code>journal_append</code>, which fsyncs every line):</p>
+<pre>SUBMIT T8-7 10 0 sort big.txt      id, timeout, priority, command
+STATE T8-7 RUNNING 1               worker number
+STATE T8-7 DONE 0                  also: KILLED TIMEOUT, KILLED SIGNAL 9, CANCELLED, QUEUED</pre>
+<p>Every change goes through <code>record(line)</code>: <code>journal_append</code> first, then <code>apply(line)</code> changes the table, and only then is the client answered (for a submit, the id is sent after the SUBMIT line is on disk). A finished job's output is written to <code>out/&lt;id&gt;</code> (temporary file, fsync, rename) before its final STATE line is journalled.</p>
+<p><b>At restart, in order:</b> (1) create <code>out/</code> if missing; (2) <code>journal_read_open("jobs.log")</code> and replay every complete line with <code>apply()</code> alone (it never writes the journal; unknown lines are skipped; a torn last line is dropped); <code>next_id</code> becomes one more than the highest id seen, so no id is issued twice; (3) <code>journal_open</code> for appending; (4) every RUNNING job is set back to QUEUED (journalled), to run again from the start; (5) only now listen, accept and serve. Finished jobs keep their final state and their output file; QUEUED jobs wait for a worker.</p>
+<p>Row 13 from a real run: <code>STATE T8-2 RUNNING 1</code> was the last line for B when the server got <code>kill -9</code>; at restart the server printed <code>recovered 3 jobs from jobs.log (6 journal lines, 1 RUNNING jobs requeued), next id T8-4</code>, ran B again, then C, and D got T8-4.</p>
+<p><b>A command that must not run twice:</b> a job may run once before the crash (perhaps half way) and again after it. <code>echo hello</code> is harmless, but <code>echo 100 &gt;&gt; balance.txt</code> (or a money transfer, or sending an e-mail) is not: if the server dies after the worker appended the line but before the DONE line reached the journal, the job is requeued and the line is appended a second time. Appending is not idempotent.</p>
+<p><b>fsync:</b> <code>kill -9</code> ends the server, not the OS, so bytes already given to the OS with <code>write</code> survive; a power cut ends the OS too, and only <code>fsync</code> (called by <code>journal_append</code> after every line) makes sure the line is on the disk before we answer.</p>
+
+<h2>5. One real failure</h2>
+<p><b>What went wrong.</b> A job cancelled while it was still QUEUED returned somebody else's output on <code>fetch</code>. While testing the verbs by hand, after an earlier test run had deleted <code>jobs.log</code> (as row 13 does) but left <code>out/</code>:</p>
+<pre>$ ./client 127.0.0.1 5003 cancel T8-2
+T8-2 CANCELLED
+$ ./client 127.0.0.1 5003 fetch T8-2 | od -c
+0000000   p   0   -   f   i   r   s   t  \n
+server: job T8-2 accepted (timeout 10, priority 0): printf 'x\ny'
+server: job T8-2 cancelled while queued</pre>
+<p><b>How the cause was found.</b> The job never ran (the server log shows no "sent to worker" for it), so the bytes could not be its output. <code>p0-first</code> was the output of T8-2 from the policy trace run before. Deleting <code>jobs.log</code> restarts the ids at T8-1, but the old files in <code>out/</code> stayed, and <code>fetch</code> of a finished job reads <code>out/&lt;id&gt;</code>; a job cancelled while queued has no output file of its own, so the old file was read.</p>
+<p><b>What changed.</b> When a submit is accepted, the server first removes any old <code>out/&lt;id&gt;</code> for the new id, before the SUBMIT line is journalled (<code>handle_request</code> in <code>src/server.c</code>). Not in <code>apply()</code>, because the replay at restart must never delete the outputs of finished jobs. After the change, fetch of a cancelled queued job prints nothing and exits 0.</p>
+
+<h2>6. Who owns what</h2>
+<table>
+<tr><th>Component</th><th>Owner</th><th>Code</th></tr>
+<tr><td>Protocol and client</td><td>Boboyorv Islomjon (U2410055)</td><td><code>src/client.c</code>, <code>src/common.h</code>, <code>handle_request</code></td></tr>
+<tr><td>Scheduler and policy</td><td>Muxiddinov Shohjahon (U2410151)</td><td><code>policy_next</code>, <code>dispatch</code>, <code>tests/policy_trace.sh</code></td></tr>
+<tr><td>Worker and limits</td><td>Odilov Avazbek (U2410175)</td><td><code>src/worker.c</code></td></tr>
+<tr><td>Durability and recovery</td><td>Musakulov Temur (U2410147)</td><td><code>apply</code>, <code>record</code>, <code>set_state</code>, <code>recover</code>, <code>save_output</code>, <code>serve_worker</code></td></tr>
+<tr><td>Operations and report (with testing and load)</td><td>Musakulov Temur (U2410147)</td><td><code>Makefile</code>, <code>tests/rows.sh</code>, README.md, this report</td></tr>
+</table>
+<p>Team leader: Musakulov Temur (U2410147). A team of four declares all five components; the leader owns two. This table is the same as the one in README.md.</p>
+</body></html>

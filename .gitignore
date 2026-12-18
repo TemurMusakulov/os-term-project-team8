@@ -1,0 +1,10 @@
+# the three programs
+/server
+/worker
+/client
+# Part 2: the journal and the job outputs are never committed
+jobs.log
+/out/
+# test logs
+/tests/logs/
+*.o
