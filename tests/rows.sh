@@ -22,9 +22,10 @@ pass() { echo "PASS row $1: $2"; }
 fail() { echo "FAIL row $1: $2"; FAILED=$((FAILED + 1)); }
 
 start_server() {
+    local before; before=$(grep -c "listening on port $PORT" "$LOG/server.out" 2>/dev/null)
     ./server "$PORT" >>"$LOG/server.out" 2>&1 &
     SERVER=$!
-    for _ in $(seq 40); do grep -q "listening on port $PORT" "$LOG/server.out" && break; sleep 0.05; done
+    for _ in $(seq 40); do [ "$(grep -c "listening on port $PORT" "$LOG/server.out")" -gt "${before:-0}" ] && break; sleep 0.05; done
 }
 start_worker() {   # $1 = K
     ./worker 127.0.0.1 "$PORT" "$1" >>"$LOG/worker.out" 2>&1 &
